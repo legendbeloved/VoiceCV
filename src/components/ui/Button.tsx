@@ -44,13 +44,14 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(({
     lg: "px-8 py-4 min-h-[52px] text-base"
   };
 
-  const baseClasses = "relative inline-flex max-w-full items-center justify-center font-display font-bold uppercase tracking-wide sm:tracking-widest rounded-xl transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:ring-offset-3 focus:ring-offset-[var(--bg)] disabled:opacity-50 disabled:cursor-not-allowed";
+  const baseClasses = "relative inline-flex max-w-full items-center justify-center font-display font-bold uppercase tracking-wide sm:tracking-widest rounded-xl transition-all duration-150 focus:outline-none focus:ring-2 focus-ring-[var(--accent)] focus:ring-offset-3 focus-ring-offset-[var(--bg)] disabled:opacity-50 disabled:cursor-not-allowed";
 
   return (
     <motion.button
       ref={ref}
       whileHover={{ scale: 1.02, y: -2 }}
       whileTap={{ scale: 0.98 }}
+      whileFocus={{ outline: '2px solid var(--accent)', outlineOffset: '3px' }}
       className={cn(
         baseClasses,
         variants[variant === 'loading' ? 'loading' : variant],
