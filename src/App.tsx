@@ -82,11 +82,11 @@ export default function App() {
     setThemeFromSupabase();
 
     // Listen for auth state changes
-    const { data: listener } = supabase?.auth?.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase?.auth?.onAuthStateChange?.((_event, nextSession) => {
       if (nextSession?.user?.id) {
         void setThemeFromSupabase();
       }
-    });
+    }) || {};
 
     return () => listener?.subscription?.unsubscribe();
   }, [user?.id, supabase]);

@@ -74,21 +74,25 @@ export function SideMenu({ isOpen, setIsOpen, user, onLogout }: SideMenuProps) {
               className="space-y-2"
             >
               {navLinks.map((link, idx) => (
-                <motion.Link
+                <motion.div
                   key={link.href}
-                  to={link.href}
                   whileHover={{ backgroundColor: 'var(--accent-soft)' }}
                   whileTap={{ scale: 0.98 }}
-                  className={`block rounded-xl px-4 py-3 text-sm font-bold transition-colors ${
-                    navigate.pathname === link.href
-                      ? 'bg-[var(--accent-soft)] text-[var(--text)]'
-                      : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'
-                  }`}
-                  aria-current={navigate.pathname === link.href ? 'page' : undefined}
+                  className="rounded-xl"
                 >
-                  <Sparkles size={12} className="mr-2 align-middle" />
-                  {link.label}
-                </motion.Link>
+                  <Link
+                    to={link.href}
+                    className={`block rounded-xl px-4 py-3 text-sm font-bold transition-colors ${
+                      navigate.pathname === link.href
+                        ? 'bg-[var(--accent-soft)] text-[var(--text)]'
+                        : 'text-[var(--muted)] hover:bg-[var(--surface)] hover:text-[var(--text)]'
+                    }`}
+                    aria-current={navigate.pathname === link.href ? 'page' : undefined}
+                  >
+                    <Sparkles size={12} className="mr-2 align-middle" />
+                    {link.label}
+                  </Link>
+                </motion.div>
               ))}
             </motion.div>
 
@@ -103,17 +107,20 @@ export function SideMenu({ isOpen, setIsOpen, user, onLogout }: SideMenuProps) {
               <p className="font-medium text-[var(--text)]">{userProfile}</p>
 
               {onLogout ? (
-                <motion.Button
-                  variant="outline"
-                  size="sm"
-                  onClick={onLogout}
+                <motion.div
                   initial={{ opacity: 0, y: -10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
-                  className="w-full rounded-lg py-2"
                 >
-                  Log out
-                </motion.Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={onLogout}
+                    className="w-full rounded-lg py-2"
+                  >
+                    Log out
+                  </Button>
+                </motion.div>
               ) : null}
             </motion.div>
           </div>

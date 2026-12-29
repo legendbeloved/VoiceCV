@@ -1,9 +1,29 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { GoogleGenAI, createPartFromBase64 } from "@google/genai";
+import { GoogleGenAI } from "@google/genai";
 import type { Context } from "hono";
 
 const app = new Hono();
+
+interface GeminiResponse {
+  transcript: string;
+  resume: string;
+  coverLetter: string;
+  linkedinBio: string;
+  strengths: string[];
+  keywords: string[];
+  name: string;
+  role: string;
+  resumeScore: {
+    overall: number;
+    clarity: number;
+    atsKeywords: number;
+    impact: number;
+    completeness: number;
+    notes: string[];
+  };
+  missingInfoPrompts: string[];
+}
 
 interface GenerateInput {
   transcription: string;
@@ -115,27 +135,32 @@ ${jsonContract}
     }
 
     // Parse the JSON response
-    const parsed = JSON.parse(response.text);
+    const parsed = JSON.parse(response.text) as GeminiResponse;
 
     return c.json({
       success: true,
       data: {
-        transcript: (parsed as any).transcript || "",
-        resume: (parsed as any).resume || "",
-        coverLetter: (parsed as any).coverLetter || "",
-        linkedinBio: (parsed as any).linkedinBio || "",
-        strengths: (parsed as any).strengths || [],
-        keywords: (parsed as any).keywords || [],
-        name: (parsed as any).name || "Candidate",
-        role: (parsed as any).role || "Professional Candidate",
-        resumeScore: (parsed as any).resumeScore || {
-          overall: 72, clarity: 72, atsKeywords: 70, impact: 68, completeness: 66, notes: []
+        transcript: parsed.transcript || "",
+        resume: parsed.resume || "",
+        coverLetter: parsed.coverLetter || "",
+        linkedinBio: parsed.linkedinBio || "",
+        strengths: parsed.strengths || [],
+        keywords: parsed.keywords || [],
+        name: parsed.name || "Candidate",
+        role: parsed.role || "Professional Candidate",
+        resumeScore: parsed.resumeScore || {
+          overall: 72,
+          clarity: 72,
+          atsKeywords: 70,
+          impact: 68,
+          completeness: 66,
+          notes: [],
         },
-        missingInfoPrompts: (parsed as any).missingInfoPrompts || [],
+        missingInfoPrompts: parsed.missingInfoPrompts || [],
       },
     });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Gemini generation error:", error);
     return c.json({
       error: error instanceof Error ? error.message : "Internal server error",
@@ -144,11 +169,10 @@ ${jsonContract}
 });
 
 // POST: Refine a specific document
-// POST: Refine a specific document
 app.post("/refine", async (c: Context) => {
   try {
     const body = await c.req.json();
-    const { documentType, content, action, tone }: { documentType: string; content: string; action: string; tone?: string } = body;
+    const { documentType, content, action }: { documentType: string; content: string; action: string } = body;
 
     if (!content?.trim()) {
       return c.json({ error: "Content is required" }, 400);
@@ -188,7 +212,7 @@ Return ONLY the revised markdown content. Do not wrap it in JSON or code fences.
       revisedContent: response.text || content,
     });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     return c.json({ error: error instanceof Error ? error.message : "Internal server error" }, 500);
   }
 });

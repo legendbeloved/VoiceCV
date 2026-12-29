@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
-import { Eye, EyeOff, Edit3, Save, X, Bold, Italic, List, AlignLeft, Undo, Redo, Maximize2, Minimize2 } from 'lucide-react';
+import { Eye, Edit3, Save, X, Bold, Italic, List, AlignLeft, Undo, Redo, Maximize2, Minimize2 } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import Markdown from 'react-markdown';
@@ -23,10 +22,6 @@ export default function LiveResumePreview({ content, onSave, onCancel }: LiveRes
     setHistory([content]);
     setHistoryIndex(0);
   }, [content]);
-
-  const handleEdit = () => {
-    setIsEditing(true);
-  };
 
   const handleSave = () => {
     onSave(editableContent);
@@ -188,9 +183,9 @@ export default function LiveResumePreview({ content, onSave, onCancel }: LiveRes
           </div>
         ) : (
           <div className="flex-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 overflow-auto">
-            <Markdown className="prose prose-sm max-w-none text-[var(--text)]">
-              {editableContent}
-            </Markdown>
+            <div className="prose prose-sm max-w-none text-[var(--text)]">
+              <Markdown>{editableContent}</Markdown>
+            </div>
           </div>
         )}
       </Card>

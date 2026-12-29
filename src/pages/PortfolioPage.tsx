@@ -133,7 +133,9 @@ export default function PortfolioPage() {
     if (navigator.share) {
       try {
         await navigator.share({ title: `${name} - Portfolio`, text: `Check out ${name}'s professional portfolio`, url: window.location.href });
-      } catch {}
+      } catch {
+        // Share not available, fall through to clipboard
+      }
     } else {
       navigator.clipboard.writeText(window.location.href);
     }

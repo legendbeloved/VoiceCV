@@ -76,7 +76,7 @@ function isBullet(line: string): boolean {
 }
 
 function cleanBullet(line: string): string {
-  return line.trim().replace(/^[*\-]\s*/, '').replace(/^\d+\.\s*/, '');
+  return line.trim().replace(/^[-*]\s*/, '').replace(/^\d+\.\s*/, '');
 }
 
 function textRun(text: string, options: Partial<IRunOptions> = {}): TextRun {

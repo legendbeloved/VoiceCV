@@ -8,7 +8,6 @@ import { Badge } from '../components/ui/Badge';
 import { parseLinkedInProfile, processVoiceToDocuments, LinkedInProfile, CareerAssets } from '../lib/gemini';
 import { useNavigate } from 'react-router-dom';
 
-// @ts-ignore - mammoth has no types
 import mammoth from 'mammoth';
 import * as pdfjsLib from 'pdfjs-dist';
 
