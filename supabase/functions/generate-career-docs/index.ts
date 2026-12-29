@@ -1,9 +1,66 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { GoogleGenAI } from "@google/genai";
+import { createClient } from "@supabase/supabase-js";
 import type { Context } from "hono";
 
 const app = new Hono();
+
+// ── Rate limiting (in-memory, per IP + endpoint) ─────────────────────────
+const RATE_LIMIT_WINDOW = 60 * 1000; // 1 minute
+const RATE_LIMIT_MAX = 10; // 10 requests per minute per IP
+
+type RateEntry = { count: number; resetAt: number };
+const rateMap = new Map<string, RateEntry>();
+
+function checkRateLimit(ip: string, endpoint: string): boolean {
+  const key = `${ip}:${endpoint}`;
+  const now = Date.now();
+  const entry = rateMap.get(key);
+
+  if (!entry || now > entry.resetAt) {
+    rateMap.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW });
+    return true;
+  }
+
+  if (entry.count >= RATE_LIMIT_MAX) {
+    return false;
+  }
+
+  entry.count += 1;
+  return true;
+}
+
+// ── Auth ─────────────────────────────────────────────────────────────────
+
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
+const supabaseAdmin = supabaseUrl && supabaseAnonKey
+  ? createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+  : null;
+
+async function verifyAuth(c: Context): Promise<{ userId: string } | null> {
+  const authHeader = c.req.header('authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+
+  const token = authHeader.slice(7);
+  if (!supabaseAdmin) {
+    return null;
+  }
+
+  const { data, error } = await supabaseAdmin.auth.getUser(token);
+  if (error || !data.user) {
+    return null;
+  }
+
+  return { userId: data.user.id };
+}
+
+// ── Interfaces ───────────────────────────────────────────────────────────
 
 interface GeminiResponse {
   transcript: string;
@@ -25,25 +82,48 @@ interface GeminiResponse {
   missingInfoPrompts: string[];
 }
 
-interface GenerateInput {
-  transcription: string;
-  targetRole?: string;
-  jobDescription?: string;
-  tone?: "professional" | "warm" | "executive" | "confident" | "creative";
-  resumeTemplate?: "ats" | "modern" | "executive" | "creative";
-}
+// ── Health check ─────────────────────────────────────────────────────────
 
-// GET: Health check
 app.get("/", (c) => c.json({ status: "ok", message: "VoiceCV API is running" }));
 
-// POST: Generate career documents from transcription
-app.post("/generate", async (c: Context) => {
-  try {
-    const body = await c.req.json<GenerateInput>();
-    const { transcription, targetRole, jobDescription, tone, resumeTemplate } = body;
+// ── Middleware: rate limit + auth ────────────────────────────────────────
 
-    if (!transcription?.trim()) {
-      return c.json({ error: "Transcription is required" }, 400);
+app.use("/*", async (c, next) => {
+  const ip = c.req.header("x-forwarded-for") || "unknown";
+  const endpoint = c.req.path;
+
+  if (!checkRateLimit(ip, endpoint)) {
+    return c.json({ error: "Rate limit exceeded. Please try again later." }, 429);
+  }
+
+  await next();
+});
+
+// ── POST: Generate career documents from transcription ──────────────────
+
+app.post("/generate", async (c: Context) => {
+  const auth = await verifyAuth(c);
+  if (!auth) {
+    return c.json({ error: "Authentication required" }, 401);
+  }
+
+  try {
+    const formData = await c.req.parseBody();
+    const transcription = typeof formData.transcription === "string" ? formData.transcription : "";
+    const audioBlob = formData.audioBlob as File | undefined;
+
+    if (!transcription?.trim() && !audioBlob) {
+      return c.json({ error: "transcription or audioBlob is required" }, 400);
+    }
+
+    // Validate audio size (max 5 MB)
+    if (audioBlob && audioBlob.size > 5 * 1024 * 1024) {
+      return c.json({ error: "audio file too large" }, 400);
+    }
+
+    // Validate audio type
+    if (audioBlob && !["audio/webm", "audio/mp4", "audio/mpeg", "audio/wav", "audio/ogg", "audio/aac"].includes(audioBlob.type)) {
+      return c.json({ error: "unsupported audio type" }, 400);
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
@@ -54,77 +134,33 @@ app.post("/generate", async (c: Context) => {
     const ai = new GoogleGenAI({ apiKey });
     const MODEL_NAME = "gemini-3-flash-preview";
 
-    // Tone labels
-    const toneLabels: Record<string, string> = {
-      professional: "professional, clear, and recruiter-friendly",
-      warm: "warm, approachable, and human",
-      executive: "executive, concise, and strategic",
-      confident: "confident, energetic, and achievement-led",
-      creative: "creative, polished, and memorable without becoming gimmicky",
-    };
-
-    // Template labels
-    const templateLabels: Record<string, string> = {
-      ats: "Classic ATS: simple headings, reverse-chronological sections, keyword-friendly bullets",
-      modern: "Modern Compact: concise summary, skills near the top, tight readable bullets",
-      executive: "Executive Summary: leadership profile, strategic achievements, business impact first",
-      creative: "Creative Narrative: strong positioning statement, human voice, but still ATS-readable",
-    };
-
-    const promptContext = `
-TARGET ROLE OR KEYWORDS: ${targetRole || "Not provided; infer the strongest positioning."}
-JOB DESCRIPTION TO TAILOR AGAINST: ${jobDescription || "Not provided."}
-TONE: ${toneLabels[tone] || toneLabels.professional}
-RESUME TEMPLATE: ${templateLabels[resumeTemplate] || templateLabels.ats}
-`;
-
-    const jsonContract = `
-Return ONLY valid JSON. Escape line breaks as \\n.
-
-The JSON structure:
-- transcript: string
-- resume: string
-- coverLetter: string
-- linkedinBio: string
-- strengths: string[]
-- keywords: string[]
-- name: string
-- role: string
-- extracted: { skills: string[], experience: string[], education: string[], achievements: string[] }
-- contactInfo: { email: string, phone: string, location: string }
-- resumeScore: { overall: number, clarity: number, atsKeywords: number, impact: number, completeness: number, notes: string[] }
-- missingInfoPrompts: string[]
-`;
-
-    const voiccvPrompt = `
-You are an expert career strategist and executive resume writer.
-Process the following cleaned transcription from a 60-second candidate voice summary.
-
-${promptContext}
-
-TRANSCRIPTION: "${transcription}"
-
-Your task:
-1. Analyze the transcript, target role, job description, selected tone, and selected resume template.
-2. Determine the strongest professional title for the candidate.
-3. Extract professional details and generate high-impact career assets.
-4. Score the resume from 0-100 for clarity, ATS keywords, impact, and completeness.
-5. Add 3-5 beginner-friendly missing-info prompts only for details that would materially improve the documents.
-
-Rules:
-- Keep everything truthful to the candidate's story.
-- If a job description is provided, mirror its relevant keywords naturally.
-- Resume must be ATS-friendly markdown with clear sections and achievement-oriented bullets.
-- Cover letter must be personalized but company-agnostic unless a company is explicitly present in the job description.
-- LinkedIn bio must be first person and 180 words max.
-- If a fact is not present, use tasteful placeholders instead of inventing specifics.
-
-${jsonContract}
-`;
+    // Build contents
+    let contents: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>;
+    if (audioBlob) {
+      const arrayBuffer = await audioBlob.arrayBuffer();
+      const base64 = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)));
+      contents = [
+        {
+          text: `You are VoiceCV's transcription and career-document engine. Listen to the attached candidate audio, cleanly transcribe it, extract career facts, and generate ready-to-use job-search documents. Return ONLY valid JSON matching this structure: { "transcript": string, "resume": string, "coverLetter": string, "linkedinBio": string, "strengths": string[], "keywords": string[], "name": string, "role": string, "resumeScore": { overall: number, clarity: number, atsKeywords: number, impact: number, completeness: number, notes: string[] }, "missingInfoPrompts": string[] }`,
+        },
+        {
+          inlineData: {
+            mimeType: audioBlob.type,
+            data: base64,
+          },
+        },
+      ];
+    } else {
+      contents = [
+        {
+          text: `You are an expert career strategist. Process this transcription into career documents. Return ONLY valid JSON: { "transcript": string, "resume": string, "coverLetter": string, "linkedinBio": string, "strengths": string[], "keywords": string[], "name": string, "role": string, "resumeScore": { overall: number, clarity: number, atsKeywords: number, impact: number, completeness: number, notes: string[] }, "missingInfoPrompts": string[] }\n\nTranscription: ${transcription}`,
+        },
+      ];
+    }
 
     const response = await ai.models.generateContent({
       model: MODEL_NAME,
-      contents: voiccvPrompt,
+      contents,
       config: {
         responseMimeType: "application/json",
       },
@@ -134,7 +170,6 @@ ${jsonContract}
       return c.json({ error: "AI returned no response" }, 500);
     }
 
-    // Parse the JSON response
     const parsed = JSON.parse(response.text) as GeminiResponse;
 
     return c.json({
@@ -149,12 +184,7 @@ ${jsonContract}
         name: parsed.name || "Candidate",
         role: parsed.role || "Professional Candidate",
         resumeScore: parsed.resumeScore || {
-          overall: 72,
-          clarity: 72,
-          atsKeywords: 70,
-          impact: 68,
-          completeness: 66,
-          notes: [],
+          overall: 72, clarity: 72, atsKeywords: 70, impact: 68, completeness: 66, notes: []
         },
         missingInfoPrompts: parsed.missingInfoPrompts || [],
       },
@@ -162,20 +192,78 @@ ${jsonContract}
 
   } catch (error: unknown) {
     console.error("Gemini generation error:", error);
-    return c.json({
-      error: error instanceof Error ? error.message : "Internal server error",
-    }, 500);
+    return c.json({ error: "Generation failed. Please try again." }, 500);
   }
 });
 
-// POST: Refine a specific document
-app.post("/refine", async (c: Context) => {
+// ── POST: Chat (for interview simulator) ────────────────────────────────
+
+app.post("/chat", async (c: Context) => {
+  const auth = await verifyAuth(c);
+  if (!auth) {
+    return c.json({ error: "Authentication required" }, 401);
+  }
+
   try {
-    const body = await c.req.json();
-    const { documentType, content, action }: { documentType: string; content: string; action: string } = body;
+    const body = await c.req.json<{ messages: Array<{ role: string; content: string }>; systemInstruction?: string }>();
+
+    if (!body.messages || !Array.isArray(body.messages) || body.messages.length === 0) {
+      return c.json({ error: "messages is required" }, 400);
+    }
+
+    // Validate message content length
+    const totalLength = body.messages.reduce((sum, m) => sum + m.content.length, 0);
+    if (totalLength > 50000) {
+      return c.json({ error: "Input too long" }, 400);
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return c.json({ error: "Server Gemini API key is missing" }, 500);
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+    const MODEL_NAME = "gemini-3-flash-preview";
+
+    const contents = body.messages.map((m) => ({
+      role: m.role === 'ai' ? 'model' : 'user',
+      parts: [{ text: m.content }],
+    }));
+
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents,
+      config: {
+        systemInstruction: body.systemInstruction,
+        responseMimeType: "text/plain",
+      },
+    });
+
+    if (!response.text) {
+      return c.json({ error: "AI returned no response" }, 500);
+    }
+
+    return c.json({ text: response.text });
+
+  } catch (error: unknown) {
+    console.error("Chat error:", error);
+    return c.json({ error: "AI could not respond. Please try again." }, 500);
+  }
+});
+
+// ── POST: Refine a specific document ────────────────────────────────────
+
+app.post("/refine", async (c: Context) => {
+  const auth = await verifyAuth(c);
+  if (!auth) {
+    return c.json({ error: "Authentication required" }, 401);
+  }
+
+  try {
+    const { documentType, content, action } = await c.req.json<{ documentType: string; content: string; action: string; tone?: string }>();
 
     if (!content?.trim()) {
-      return c.json({ error: "Content is required" }, 400);
+      return c.json({ error: "content is required" }, 400);
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
@@ -213,7 +301,8 @@ Return ONLY the revised markdown content. Do not wrap it in JSON or code fences.
     });
 
   } catch (error: unknown) {
-    return c.json({ error: error instanceof Error ? error.message : "Internal server error" }, 500);
+    console.error("Refine error:", error);
+    return c.json({ error: "Refinement failed. Please try again." }, 500);
   }
 });
 

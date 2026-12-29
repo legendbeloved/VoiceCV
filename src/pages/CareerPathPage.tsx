@@ -6,6 +6,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { suggestCareerPath, CareerPathSuggestion } from '../lib/gemini';
+import { supabase } from '../lib/supabase';
 import { useNavigate } from 'react-router-dom';
 import { usePackStore } from '../store/usePackStore';
 import { usePlanStore } from '../store/usePlanStore';
@@ -25,7 +26,7 @@ export default function CareerPathPage({ onToast }: { onToast: (msg: string, v: 
     }
     setLoading(true);
     try {
-      const result = await suggestCareerPath(assets);
+      const result = await suggestCareerPath(assets, supabase);
       setSuggestion(result);
       onToast('Career path analysis complete.', 'success');
     } catch (error) {

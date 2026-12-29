@@ -167,7 +167,7 @@ export default function App() {
         jobDescription: payload.jobDescription,
         tone: payload.tone,
         resumeTemplate: payload.resumeTemplate,
-      });
+      }, supabase);
       if (id !== generationId.current) return;
       setProcessingStep('complete');
       setTranscript(result.transcript);

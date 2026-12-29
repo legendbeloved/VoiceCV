@@ -6,6 +6,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { analyzeATSMatch, ATSAnalysis } from '../lib/gemini';
+import { supabase } from '../lib/supabase';
 import { canUseFreeAction, recordFreeAction } from '../store/usePlanStore';
 import { useNavigate } from 'react-router-dom';
 
@@ -24,7 +25,7 @@ export default function ATSOptimizerPage({ onToast }: { onToast: (msg: string, v
     }
     setLoading(true);
     try {
-      const result = await analyzeATSMatch(assets.resume, jobDescription);
+      const result = await analyzeATSMatch(assets.resume, jobDescription, supabase);
       setAnalysis(result);
       onToast('ATS analysis complete.', 'success');
     } catch (error) {

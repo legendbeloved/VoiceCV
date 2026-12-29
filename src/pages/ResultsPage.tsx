@@ -12,6 +12,7 @@ import { CopyButton } from '../components/results/CopyButton';
 import { DownloadButton } from '../components/results/DownloadButton';
 import { useAuth } from '../auth/AuthProvider';
 import { applyMissingInfo, ATSAnalysis, DocumentType, draftOutreach, refineCareerDocument, RewriteAction, tailorDocumentsToJob, translateCareerDocuments } from '../lib/gemini';
+import { supabase } from '../lib/supabase';
 import { listenOnce } from '../lib/speech';
 import { canUseFreeAction, recordFreeAction, usePlanStore } from '../store/usePlanStore';
 import { usePackStore } from '../store/usePackStore';
@@ -162,13 +163,16 @@ export function ResultsPage({ onReset, onToast }: { onReset: () => void, onToast
     setRewriteLoading(action);
     try {
       const source = isEditing ? editableContent : activeContent;
-      const revised = await refineCareerDocument({
-        documentType: activeTab,
-        content: source,
-        action,
-        assets,
-        tone,
-      });
+      const revised = await refineCareerDocument(
+        {
+          documentType: activeTab,
+          content: source,
+          action,
+          assets,
+          tone,
+        },
+        supabase,
+      );
       updateAssetField(activeTab, revised);
       if (isEditing) setEditableContent(revised);
       pushVersion(rewriteActions.find((item) => item.id === action)?.label || 'Rewrite');
@@ -189,7 +193,10 @@ export function ResultsPage({ onReset, onToast }: { onReset: () => void, onToast
     if (!answer) return;
     setGapLoading(prompt);
     try {
-      const updated = await applyMissingInfo({ assets, prompt, answer });
+      const updated = await applyMissingInfo(
+        { assets, prompt, answer },
+        supabase,
+      );
       updateAssetField('resume', updated.resume);
       updateAssetField('coverLetter', updated.coverLetter);
       updateAssetField('linkedinBio', updated.linkedinBio);
@@ -216,13 +223,16 @@ export function ResultsPage({ onReset, onToast }: { onReset: () => void, onToast
     setTailorLoading(true);
     try {
       setJobDescription(tailorDescription);
-      const result = await tailorDocumentsToJob({
-        assets,
-        jobDescription: tailorDescription,
-        companyName,
-        targetRole: jobRole || assets.role,
-        tone,
-      });
+      const result = await tailorDocumentsToJob(
+        {
+          assets,
+          jobDescription: tailorDescription,
+          companyName,
+          targetRole: jobRole || assets.role,
+          tone,
+        },
+        supabase,
+      );
       updateAssetField('resume', result.resume);
       updateAssetField('coverLetter', result.coverLetter);
       setAnalysis(result.analysis);
@@ -267,7 +277,10 @@ export function ResultsPage({ onReset, onToast }: { onReset: () => void, onToast
     }
     setTranslating(true);
     try {
-      const translated = await translateCareerDocuments({ assets, language: outputLanguage });
+      const translated = await translateCareerDocuments(
+        { assets, language: outputLanguage },
+        supabase,
+      );
       updateAssetField('resume', translated.resume);
       updateAssetField('coverLetter', translated.coverLetter);
       updateAssetField('linkedinBio', translated.linkedinBio);
@@ -305,13 +318,16 @@ export function ResultsPage({ onReset, onToast }: { onReset: () => void, onToast
     }
     setOutreachLoading(kind);
     try {
-      const text = await draftOutreach({
-        assets,
-        company: companyName,
-        role: jobRole || assets.role,
-        jobDescription: tailorDescription || jobDescription,
-        kind,
-      });
+      const text = await draftOutreach(
+        {
+          assets,
+          company: companyName,
+          role: jobRole || assets.role,
+          jobDescription: tailorDescription || jobDescription,
+          kind,
+        },
+        supabase,
+      );
       setOutreach(text);
       if (activePackId) attachOutreach(activePackId, kind, text);
       onToast(activePackId ? 'Saved on this application.' : 'Note ready. Save the application to keep it.', 'success');

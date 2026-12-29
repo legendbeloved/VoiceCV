@@ -6,6 +6,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { parseLinkedInProfile, processVoiceToDocuments, LinkedInProfile, CareerAssets } from '../lib/gemini';
+import { supabase } from '../lib/supabase';
 import { useNavigate } from 'react-router-dom';
 
 import mammoth from 'mammoth';
@@ -128,7 +129,7 @@ export default function ImportPage({ onToast }: { onToast: (msg: string, v: 'suc
     }
     setLoading(true);
     try {
-      const profile = await parseLinkedInProfile(inputText);
+      const profile = await parseLinkedInProfile(inputText, supabase);
       setParsedProfile(profile);
       setEditableProfile(profile);
       setShowParsingPreview(true);
@@ -207,10 +208,13 @@ export default function ImportPage({ onToast }: { onToast: (msg: string, v: 'suc
     setJobRole(profileToUse.headline || 'Professional');
     setCreating(true);
     try {
-      const documents = await processVoiceToDocuments({
-        transcriptHint: fullTranscript,
-        targetRole: profileToUse.headline || 'Professional',
-      });
+      const documents = await processVoiceToDocuments(
+        {
+          transcriptHint: fullTranscript,
+          targetRole: profileToUse.headline || 'Professional',
+        },
+        supabase,
+      );
       setAssets(documents);
       pushVersion('Imported profile');
       onToast('Documents created from the imported profile.', 'success');

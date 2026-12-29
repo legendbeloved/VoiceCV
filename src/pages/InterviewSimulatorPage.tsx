@@ -4,9 +4,9 @@ import { MessageSquare, Zap, Mic, Send, Bot, User as UserIcon, Loader2, Sparkles
 import { useVoiceCVStore } from '../store/useVoiceCVStore';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
-import { GoogleGenAI } from "@google/genai";
 import { useNavigate } from 'react-router-dom';
 import { draftInterviewQuestions, scoreInterviewSession } from '../lib/gemini';
+import { supabase } from '../lib/supabase';
 import { listenOnce } from '../lib/speech';
 import { usePlanStore } from '../store/usePlanStore';
 import { usePackStore } from '../store/usePackStore';
@@ -42,11 +42,9 @@ export function InterviewSimulatorPage({ onToast }: { onToast: (m: string, v: an
     setIsLoading(true);
 
     try {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) throw new Error('API Key missing');
-      
-      const ai = new GoogleGenAI({ apiKey });
-      
+      const token = await supabase.auth.getSession().then(({ data }) => data.session?.access_token ?? null);
+      if (!token) throw new Error('Authentication required');
+
       const context = `
         You are a supportive but professional hiring manager conducting a mock interview.
         The candidate's role: ${assets?.role || 'Professional'}
@@ -59,21 +57,34 @@ export function InterviewSimulatorPage({ onToast }: { onToast: (m: string, v: an
         3. Stay in character.
       `;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: messages.concat({ role: 'user', content: userMsg }).map(m => ({
-          role: m.role === 'ai' ? 'model' : 'user',
-          parts: [{ text: m.content }]
-        })),
-        config: { systemInstruction: context }
+      const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL || 'https://voicecv.supabase.co'}/functions/v1/generate-career-docs/chat`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          messages: messages.concat({ role: 'user', content: userMsg }).map(m => ({
+            role: m.role === 'ai' ? 'model' : 'user',
+            content: m.content
+          })),
+          systemInstruction: context,
+        }),
       });
 
-      const text = response.text;
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({}));
+        throw new Error(errorBody.error || 'AI could not respond');
+      }
+
+      const data = await response.json();
+      const text = data.text || data.content || '';
 
       setMessages(prev => [...prev, { role: 'ai', content: text }]);
     } catch (error) {
       console.error(error);
-      onToast('AI could not respond. Check your API key.', 'error');
+      onToast('AI could not respond. Please try again.', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -107,7 +118,7 @@ export function InterviewSimulatorPage({ onToast }: { onToast: (m: string, v: an
         role: assets.role,
         jobDescription,
         resume: assets.resume,
-      });
+      }, supabase);
       setQuestions(next);
       onToast(next.length ? 'Questions are ready from this job.' : 'No questions came back. Try again.', next.length ? 'success' : 'info');
     } catch (error) {
@@ -122,7 +133,7 @@ export function InterviewSimulatorPage({ onToast }: { onToast: (m: string, v: an
     const transcript = messages.map((message) => `${message.role === 'ai' ? 'Interviewer' : 'Candidate'}: ${message.content}`).join('\n');
     setIsLoading(true);
     try {
-      const result = await scoreInterviewSession(transcript, assets?.role || 'Professional');
+      const result = await scoreInterviewSession(transcript, assets?.role || 'Professional', supabase);
       setDebrief(result);
       const packId = activePackId || packs[0]?.id;
       if (packId) attachDebrief(packId, result);

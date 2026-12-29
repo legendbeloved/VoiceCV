@@ -10,6 +10,7 @@ import { canUseFreeAction, recordFreeAction } from '../store/usePlanStore';
 import { useNavigate } from 'react-router-dom';
 import { CopyButton } from '../components/results/CopyButton';
 import { DownloadButton } from '../components/results/DownloadButton';
+import { supabase } from '../lib/supabase';
 
 export default function CoverLetterPage({ onToast }: { onToast: (msg: string, v: 'success' | 'error' | 'info') => void }) {
   const { assets, tone, updateAssetField, setCompanyName: saveCompanyName, setJobDescription: saveJobDescription } = useVoiceCVStore();
@@ -37,12 +38,15 @@ export default function CoverLetterPage({ onToast }: { onToast: (msg: string, v:
     }
     setLoading(true);
     try {
-      const letter = await personalizeCoverLetter({
-        resume: assets.resume,
-        jobDescription,
-        companyName: companyName || undefined,
-        tone,
-      });
+      const letter = await personalizeCoverLetter(
+        {
+          resume: assets.resume,
+          jobDescription,
+          companyName: companyName || undefined,
+          tone,
+        },
+        supabase,
+      );
       setGeneratedLetter(letter);
       updateAssetField('coverLetter', letter);
       saveCompanyName(companyName);
